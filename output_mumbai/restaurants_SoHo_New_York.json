@@ -1,0 +1,38 @@
+[
+  {
+    "name": "Shuka",
+    "category": "Mediterranean restaurant",
+    "address": "38 MacDougal St, New York, NY 10012, United States",
+    "phone": "+1 212-475-7500",
+    "website": "http://www.shukanewyork.com/",
+    "rating": 4.7,
+    "reviews_count": 4647,
+    "maps_url": "https://www.google.com/maps/place/Shuka/data=!4m7!3m6!1s0x89c2598d97dcd6dd:0xb97a39d45e2be2a2!8m2!3d40.7270639!4d-74.0027877!16s%2Fg%2F1thxrk8y!19sChIJ3dbcl41ZwokRouIrXtQ5erk?authuser=0",
+    "latitude": 40.7270639,
+    "longitude": -74.0027877
+  },
+  {
+    "name": "La Pecora Bianca SoHo",
+    "category": "Italian restaurant",
+    "address": "54 Prince St, New York, NY 10012, United States",
+    "phone": "+1 212-380-8202",
+    "website": "https://www.lapecorabianca.com/",
+    "rating": 4.8,
+    "reviews_count": 7604,
+    "maps_url": "https://www.google.com/maps/place/La+Pecora+Bianca+SoHo/data=!4m7!3m6!1s0x89c259a16099ee7d:0x17036863ece661fe!8m2!3d40.72346!4d-73.9963118!16s%2Fg%2F11kz93xntz!19sChIJfe6ZYKFZwokR_mHm7GNoAxc?authuser=0",
+    "latitude": 40.72346,
+    "longitude": -73.9963118
+  },
+  {
+    "name": "Boqueria Soho",
+    "category": "Spanish restaurant",
+    "address": "171 Spring St, New York, NY 10012, United States",
+    "phone": "+1 212-343-4255",
+    "website": "https://boqueriarestaurant.com/location/nyc/soho/?utm_source=organic&utm_medium=gmb",
+    "rating": 4.6,
+    "reviews_count": 4227,
+    "maps_url": "https://www.google.com/maps/place/Boqueria+Soho/data=!4m7!3m6!1s0x89c2598c4778dd03:0xde2dd716a986f7cd!8m2!3d40.7249228!4d-74.0021554!16s%2Fg%2F1hbpwshs4!19sChIJA914R4xZwokRzfeGqRbXLd4?authuser=0",
+    "latitude": 40.7249228,
+    "longitude": -74.0021554
+  }
+]

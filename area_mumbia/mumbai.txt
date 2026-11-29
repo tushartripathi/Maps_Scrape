@@ -1,0 +1,27 @@
+# One area per line. Used to get past Google Maps' ~120 results-per-search cap.
+# Target ~500–1000 unique restaurants → ~12–25 areas × ~40–80 each (with overlap).
+Andheri West, Mumbai
+Andheri East, Mumbai
+Bandra West, Mumbai
+Bandra East, Mumbai
+Juhu, Mumbai
+Powai, Mumbai
+Lower Parel, Mumbai
+Worli, Mumbai
+Colaba, Mumbai
+Fort, Mumbai
+Dadar, Mumbai
+Kurla, Mumbai
+Goregaon West, Mumbai
+Malad West, Mumbai
+Borivali West, Mumbai
+Chembur, Mumbai
+Ghatkopar, Mumbai
+Santacruz West, Mumbai
+Vile Parle, Mumbai
+Thane West, Mumbai
+Navi Mumbai, Mumbai
+Khar West, Mumbai
+Peddar Road, Mumbai
+BKC, Mumbai
+Versova, Mumbai

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1c2b22">
+  <meta name="description" content="Bagicha is a directory of marriage gardens, banquet halls and wedding lawns in Dehradun, gathered from Google Maps.">
+  <title>Bagicha — Marriage gardens of Dehradun</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,560;0,9..144,650;1,9..144,500&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231c2b22'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23e7a322'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#directory">Skip to the directory</a>
+
+  <header class="top" id="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="#top">
+        <span class="mark" aria-hidden="true"></span>
+        Bagicha
+      </a>
+      <p class="top-note">Marriage gardens of Dehradun</p>
+      <a class="top-dir" href="#directory">Browse the directory</a>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow">A garden directory for the Doon</p>
+        <h1>Marriage gardens<br><em>of Dehradun.</em></h1>
+        <p class="lede">Banquet halls, wedding lawns and farm venues across Dehradun, with the duplicates from overlapping searches removed. Ratings and phone numbers are the ones Google Maps had on file.</p>
+        <form class="search" id="search-form" role="search">
+          <label class="sr-only" for="q">Search venues</label>
+          <input id="q" type="search" placeholder="Search a name, road, or neighbourhood" autocomplete="off" enterkeyhint="search" aria-controls="results">
+        </form>
+        <p class="search-hint">The list below narrows as you type.</p>
+        <div class="stats" id="stats">
+          <div><b>133</b><span>places</span></div>
+          <div><b>4.2</b><span>average rating</span></div>
+          <div><b>108</b><span>with a phone</span></div>
+          <div><b>9</b><span>neighbourhoods</span></div>
+        </div>
+      </div>
+      <aside class="hero-plate" id="hero-plate" aria-label="Venues to start with"></aside>
+    </div>
+    <svg class="ridges" viewBox="0 0 1200 180" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0 98 C 140 78, 210 40, 340 62 C 490 88, 540 28, 690 52 C 840 76, 900 24, 1040 58 C 1120 76, 1160 70, 1200 64 L 1200 180 L 0 180 Z" fill="#173026"/>
+      <path d="M0 128 C 180 108, 260 138, 420 118 C 600 96, 700 140, 860 124 C 1000 110, 1100 136, 1200 120 L 1200 180 L 0 180 Z" fill="#101910"/>
+    </svg>
+  </section>
+
+  <div class="wrap layout" id="directory">
+    <aside class="sidebar">
+      <div class="side-block">
+        <p class="side-label" id="area-label">Neighbourhood</p>
+        <nav class="area-nav" id="areas" aria-labelledby="area-label"></nav>
+      </div>
+      <div class="side-block">
+        <p class="side-label" id="type-label">Type</p>
+        <div class="choices" id="categories" role="group" aria-labelledby="type-label"></div>
+      </div>
+      <div class="side-block">
+        <p class="side-label" id="rating-label">Rating</p>
+        <div class="choices" id="rating-choices" role="group" aria-labelledby="rating-label">
+          <button type="button" data-min="0" aria-pressed="true">Any</button>
+          <button type="button" data-min="4" aria-pressed="false">4.0+</button>
+          <button type="button" data-min="4.5" aria-pressed="false">4.5+</button>
+        </div>
+      </div>
+      <label class="side-block sort-block">
+        <span class="side-label">Sort</span>
+        <select id="sort">
+          <option value="rating">Highest rated</option>
+          <option value="reviews">Most reviewed</option>
+          <option value="name">Name A–Z</option>
+        </select>
+      </label>
+      <button type="button" id="clear" class="clear" hidden>Clear filters</button>
+    </aside>
+
+    <div class="main">
+      <div class="main-bar">
+        <p id="count" aria-live="polite">All 133 places</p>
+        <div class="view-switch" role="group" aria-label="Directory layout">
+          <button type="button" data-view="list" aria-pressed="true">List</button>
+          <button type="button" data-view="map" aria-pressed="false">Map</button>
+        </div>
+      </div>
+      <noscript><p class="empty">Turn on JavaScript to browse the venues.</p></noscript>
+      <div id="results" class="grid"></div>
+      <div id="map-panel" class="map-panel" hidden>
+        <div id="map" role="region" aria-label="Map of filtered venues"></div>
+        <p class="map-note">Pins follow the neighbourhood, type and rating filters. Map data © OpenStreetMap.</p>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <div class="wrap foot">
+      <p><strong>Bagicha</strong> lists marriage gardens, wedding halls and banquet halls in Dehradun. The same place was often returned by more than one search, and those repeats are combined into a single listing.</p>
+      <p>A few results are hotels, parks or other listings that came back with those searches. Confirm the phone number and the booking with the venue.</p>
+    </div>
+  </footer>
+
+  <dialog id="sheet" aria-labelledby="sheet-title">
+    <div class="sheet-top">
+      <p class="kicker"><span id="sheet-cat"></span><span id="sheet-area"></span></p>
+      <button type="button" class="close" id="sheet-close">Close</button>
+    </div>
+    <h2 id="sheet-title"></h2>
+    <p class="sheet-rating" id="sheet-rating"></p>
+    <p class="sheet-address" id="sheet-address"></p>
+    <p class="sheet-found" id="sheet-found"></p>
+    <p class="sheet-coords" id="sheet-coords"></p>
+    <div class="sheet-actions" id="sheet-actions"></div>
+  </dialog>
+
+  <script src="venues.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
