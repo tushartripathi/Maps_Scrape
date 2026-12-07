@@ -31,7 +31,7 @@
       <div class="hero-copy">
         <p class="eyebrow">A garden directory for the Doon</p>
         <h1>Marriage gardens<br><em>of Dehradun.</em></h1>
-        <p class="lede">Banquet halls, wedding lawns and farm venues across Dehradun, with the duplicates from overlapping searches removed. Ratings and phone numbers are the ones Google Maps had on file.</p>
+        <p class="lede">Banquet halls, wedding lawns, event venues and farm places across Dehradun — with photos, indoor/outdoor clues, wedding signals and charge notes pulled from Google Maps where available.</p>
         <form class="search" id="search-form" role="search">
           <label class="sr-only" for="q">Search venues</label>
           <input id="q" type="search" placeholder="Search a name, road, or neighbourhood" autocomplete="off" enterkeyhint="search" aria-controls="results">
@@ -70,9 +70,34 @@
           <button type="button" data-min="4.5" aria-pressed="false">4.5+</button>
         </div>
       </div>
+      <div class="side-block">
+        <p class="side-label" id="setting-label">Setting</p>
+        <div class="choices" id="setting-choices" role="group" aria-labelledby="setting-label">
+          <button type="button" data-setting="all" aria-pressed="true">Any</button>
+          <button type="button" data-setting="outdoor" aria-pressed="false">Outdoor</button>
+          <button type="button" data-setting="indoor" aria-pressed="false">Indoor</button>
+          <button type="button" data-setting="both" aria-pressed="false">Both</button>
+        </div>
+      </div>
+      <div class="side-block">
+        <p class="side-label" id="wedding-label">Weddings</p>
+        <div class="choices" id="wedding-choices" role="group" aria-labelledby="wedding-label">
+          <button type="button" data-wedding="all" aria-pressed="true">Any</button>
+          <button type="button" data-wedding="yes" aria-pressed="false">Hosts weddings</button>
+          <button type="button" data-wedding="likely" aria-pressed="false">Likely</button>
+        </div>
+      </div>
+      <div class="side-block">
+        <p class="side-label" id="photo-label">Photos</p>
+        <div class="choices" id="photo-choices" role="group" aria-labelledby="photo-label">
+          <button type="button" data-photos="all" aria-pressed="true">Any</button>
+          <button type="button" data-photos="yes" aria-pressed="false">With photos</button>
+        </div>
+      </div>
       <label class="side-block sort-block">
         <span class="side-label">Sort</span>
         <select id="sort">
+          <option value="fit" selected>Best fit</option>
           <option value="rating">Highest rated</option>
           <option value="reviews">Most reviewed</option>
           <option value="name">Name A–Z</option>
@@ -110,9 +135,13 @@
       <p class="kicker"><span id="sheet-cat"></span><span id="sheet-area"></span></p>
       <button type="button" class="close" id="sheet-close">Close</button>
     </div>
+    <div class="sheet-gallery" id="sheet-gallery" hidden></div>
     <h2 id="sheet-title"></h2>
+    <div class="sheet-chips" id="sheet-chips"></div>
     <p class="sheet-rating" id="sheet-rating"></p>
     <p class="sheet-address" id="sheet-address"></p>
+    <p class="sheet-desc" id="sheet-desc" hidden></p>
+    <dl class="sheet-meta" id="sheet-meta"></dl>
     <p class="sheet-found" id="sheet-found"></p>
     <p class="sheet-coords" id="sheet-coords"></p>
     <div class="sheet-actions" id="sheet-actions"></div>

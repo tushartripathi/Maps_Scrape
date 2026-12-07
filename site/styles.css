@@ -453,7 +453,8 @@ button, input, select { font: inherit; color: inherit; }
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 16px 16px 14px;
+  padding: 0 0 14px;
+  overflow: hidden;
   background: var(--paper-2);
   border: 1px solid #e4d9c6;
   border-top: 3px solid var(--stripe);
@@ -463,6 +464,7 @@ button, input, select { font: inherit; color: inherit; }
 
 .card[data-kind="Banquet hall"] { --stripe: #e0a106; }
 .card[data-kind="Wedding venue"] { --stripe: #3e6b45; }
+.card[data-kind="Event venue"] { --stripe: #2f5d6b; }
 .card[data-kind="Hotel & stay"] { --stripe: #8c4a32; }
 .card[data-kind="Uncategorised"] { --stripe: #b9a48a; }
 .card[data-kind="Other"] { --stripe: #6e6256; }
@@ -471,13 +473,67 @@ button, input, select { font: inherit; color: inherit; }
 
 .card-open {
   display: grid;
-  gap: 8px;
+  gap: 0;
   width: 100%;
   padding: 0;
   border: 0;
   background: none;
   text-align: left;
   cursor: pointer;
+}
+
+.card-media {
+  display: block;
+  aspect-ratio: 16 / 10;
+  background:
+    linear-gradient(160deg, #d7c8a8 0%, #b9a48a 55%, #8f7d63 100%);
+  overflow: hidden;
+}
+
+.card-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.card-media-empty {
+  opacity: 0.55;
+}
+
+.card-body {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px 0;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  background: rgba(28, 43, 34, 0.07);
+  color: var(--moss);
+}
+
+.chip-setting[data-setting="outdoor"] { background: rgba(62, 107, 69, 0.14); }
+.chip-setting[data-setting="indoor"] { background: rgba(47, 93, 107, 0.14); }
+.chip-setting[data-setting="both"] { background: rgba(165, 107, 18, 0.14); }
+.chip-wedding { background: rgba(224, 161, 6, 0.18); }
+.chip-photos { background: rgba(28, 36, 22, 0.06); color: var(--muted); }
+
+.charges {
+  color: var(--moss-2);
+  font-size: 0.88rem;
+  font-weight: 500;
 }
 
 .kicker {
@@ -543,7 +599,7 @@ button, input, select { font: inherit; color: inherit; }
   flex-wrap: wrap;
   gap: 8px 14px;
   margin-top: auto;
-  padding-top: 2px;
+  padding: 4px 16px 0;
 }
 
 .actions a {
@@ -636,14 +692,15 @@ button, input, select { font: inherit; color: inherit; }
 }
 
 #sheet {
-  width: min(560px, calc(100vw - 28px));
-  max-height: min(86vh, 720px);
+  width: min(640px, calc(100vw - 28px));
+  max-height: min(90vh, 860px);
   padding: 22px 24px 24px;
   border: none;
   border-radius: 18px;
   background: var(--paper-2);
   color: var(--ink);
   box-shadow: 0 24px 80px rgba(20, 24, 16, 0.35);
+  overflow: auto;
 }
 
 #sheet::backdrop { background: rgba(18, 24, 16, 0.66); }
@@ -665,6 +722,28 @@ button, input, select { font: inherit; color: inherit; }
   color: var(--muted);
 }
 
+.sheet-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+  margin: 14px 0 4px;
+}
+
+.sheet-gallery a {
+  display: block;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #d9d3c5;
+}
+
+.sheet-gallery img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 #sheet h2 {
   margin: 10px 0 0;
   font-family: var(--serif);
@@ -672,6 +751,13 @@ button, input, select { font: inherit; color: inherit; }
   font-size: clamp(1.8rem, 4vw, 2.4rem);
   line-height: 1.1;
   letter-spacing: -0.03em;
+}
+
+.sheet-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
 }
 
 .sheet-rating {
@@ -684,6 +770,39 @@ button, input, select { font: inherit; color: inherit; }
 .sheet-address {
   margin: 0;
   font-size: 1.02rem;
+}
+
+.sheet-desc {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.sheet-meta {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.sheet-meta > div {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 10px;
+}
+
+.sheet-meta dt {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sheet-meta dd {
+  margin: 0;
+  font-size: 0.95rem;
 }
 
 .sheet-found, .sheet-coords {

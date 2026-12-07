@@ -7,6 +7,8 @@ Always keeps the current combined file, then merges any new scrape outputs
 from __future__ import annotations
 
 import csv
+import json
+import math
 import re
 from pathlib import Path
 
@@ -104,6 +106,80 @@ def richness(row: dict) -> int:
     )
 
 
+def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    radius = 6371.0
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    d_phi = math.radians(lat2 - lat1)
+    d_lng = math.radians(lng2 - lng1)
+    a = math.sin(d_phi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(d_lng / 2) ** 2
+    return 2 * radius * math.asin(math.sqrt(a))
+
+
+def load_centroids() -> list[tuple[str, float, float]]:
+    path = OUT_DIR / "geocode.json"
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    points: list[tuple[str, float, float]] = []
+    if not isinstance(data, dict):
+        return points
+    for name, point in data.items():
+        label = str(name).strip()
+        if not label or label.lower() in GENERIC_AREAS:
+            continue
+        if not isinstance(point, dict):
+            continue
+        try:
+            points.append((label, float(point["lat"]), float(point["lng"])))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return points
+
+
+def as_float(value: str | None) -> float | None:
+    text = (value or "").strip()
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def nearest_area(lat: float, lng: float, points: list[tuple[str, float, float]]) -> str | None:
+    best_name = None
+    best_distance = None
+    for name, area_lat, area_lng in points:
+        distance = haversine_km(lat, lng, area_lat, area_lng)
+        if best_distance is None or distance < best_distance:
+            best_distance = distance
+            best_name = name
+    return best_name
+
+
+def assign_nearest_areas(rows: list[dict]) -> int:
+    """Label each place by the closest geocoded neighbourhood, not the query string."""
+    points = load_centroids()
+    if not points:
+        print(f"No centroids in {OUT_DIR / 'geocode.json'} — search_area left as scraped.")
+        return 0
+    assigned = 0
+    for row in rows:
+        lat = as_float(row.get("latitude"))
+        lng = as_float(row.get("longitude"))
+        if lat is None or lng is None:
+            continue
+        nearest = nearest_area(lat, lng, points)
+        if not nearest:
+            continue
+        row["search_area"] = nearest
+        assigned += 1
+    return assigned
+
+
 def choose(group: list[dict]) -> dict:
     chosen = max(
         group,
@@ -126,6 +202,13 @@ def choose(group: list[dict]) -> dict:
             if (row.get("category") or "").strip():
                 merged["category"] = row["category"].strip()
                 break
+    if as_float(merged.get("latitude")) is None or as_float(merged.get("longitude")) is None:
+        for row in group:
+            if as_float(row.get("latitude")) is None or as_float(row.get("longitude")) is None:
+                continue
+            merged["latitude"] = (row.get("latitude") or "").strip()
+            merged["longitude"] = (row.get("longitude") or "").strip()
+            break
     return merged
 
 
@@ -150,6 +233,7 @@ def main() -> None:
                 groups[key].append(row)
 
     combined = [choose(groups[key]) for key in order]
+    located = assign_nearest_areas(combined)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     # Write to temp then replace so a crash doesn't wipe the combined file
     tmp = OUT.with_suffix(".csv.tmp")
@@ -166,6 +250,7 @@ def main() -> None:
     print(f"Read {incoming} rows")
     print(f"Removed {removed} duplicates")
     print(f"Wrote {len(combined)} unique places → {OUT}")
+    print(f"Assigned {located} places to the nearest neighbourhood")
 
 
 if __name__ == "__main__":

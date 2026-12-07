@@ -57,6 +57,11 @@ def main():
 
     venues = []
     for index, row in enumerate(rows):
+        photos = split_list(row.get("photo_urls"))
+        review_photos = split_list(row.get("review_photo_urls"))
+        # Prefer place gallery, then review photos; keep unique order
+        gallery = list(dict.fromkeys([*photos, *review_photos]))
+        charges = (row.get("estimated_charges") or "").strip()
         venues.append(
             {
                 "id": index,
@@ -75,13 +80,15 @@ def main():
                 "plusCode": (row.get("plus_code") or "").strip(),
                 "hours": (row.get("opening_hours") or "").strip(),
                 "priceLevel": (row.get("price_level") or "").strip(),
-                "estimatedCharges": (row.get("estimated_charges") or "").strip(),
+                "estimatedCharges": charges,
                 "attributes": split_list(row.get("attributes")),
-                "venueSetting": (row.get("venue_setting") or "unknown").strip(),
-                "hostsWeddings": (row.get("hosts_weddings") or "unknown").strip(),
+                "venueSetting": (row.get("venue_setting") or "unknown").strip().lower(),
+                "hostsWeddings": (row.get("hosts_weddings") or "unknown").strip().lower(),
                 "weddingSignals": (row.get("wedding_signals") or "").strip(),
-                "photos": split_list(row.get("photo_urls")),
-                "reviewPhotos": split_list(row.get("review_photo_urls")),
+                "photos": photos,
+                "reviewPhotos": review_photos,
+                "gallery": gallery,
+                "cover": gallery[0] if gallery else "",
                 "bookingUrl": (row.get("menu_or_booking_url") or "").strip(),
             }
         )

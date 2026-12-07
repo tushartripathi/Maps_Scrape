@@ -5,7 +5,10 @@ const state = {
   area: "all",
   category: "all",
   minRating: 0,
-  sort: "rating",
+  setting: "all",
+  wedding: "all",
+  photos: "all",
+  sort: "fit",
   view: "list",
 };
 
@@ -14,7 +17,19 @@ let markerLayer = null;
 let mapToken = 0;
 let leafletFailed = false;
 
+function fitScore(venue) {
+  let score = 0;
+  if (venue.hostsWeddings === "yes") score += 40;
+  else if (venue.hostsWeddings === "likely") score += 20;
+  if (venue.venueSetting === "outdoor" || venue.venueSetting === "both") score += 15;
+  if (Number.isFinite(venue.rating)) score += venue.rating * 5;
+  score += Math.log10((venue.reviews || 0) + 1) * 4;
+  if (galleryOf(venue).length) score += 8;
+  return score;
+}
+
 const SORTERS = {
+  fit: (a, b) => fitScore(b) - fitScore(a) || b.reviews - a.reviews || a.name.localeCompare(b.name),
   rating: (a, b) => b.rating - a.rating || b.reviews - a.reviews || a.name.localeCompare(b.name),
   reviews: (a, b) => b.reviews - a.reviews || b.rating - a.rating || a.name.localeCompare(b.name),
   name: (a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }),
@@ -82,6 +97,60 @@ function hostLabel(url) {
   }
 }
 
+function galleryOf(venue) {
+  if (Array.isArray(venue.gallery) && venue.gallery.length) return venue.gallery;
+  const merged = [...(venue.photos || []), ...(venue.reviewPhotos || [])];
+  return [...new Set(merged.filter(Boolean))];
+}
+
+function coverOf(venue) {
+  return safeUrl(venue.cover) || safeUrl(galleryOf(venue)[0]) || "";
+}
+
+function settingLabel(value) {
+  const map = {
+    outdoor: "Outdoor",
+    indoor: "Indoor",
+    both: "Indoor & outdoor",
+    unknown: "Setting unknown",
+  };
+  return map[value] || "Setting unknown";
+}
+
+function weddingLabel(value) {
+  const map = {
+    yes: "Hosts weddings",
+    likely: "Likely for weddings",
+    unknown: "Wedding use unclear",
+  };
+  return map[value] || "Wedding use unclear";
+}
+
+function chargesLabel(venue) {
+  const raw = String(venue.estimatedCharges || "").trim();
+  if (!raw) return "Charges not listed";
+  if (/not listed/i.test(raw)) return "Ask venue for quote";
+  if (/price level/i.test(raw)) return raw.replace(/\s*\(.*$/, "").trim() || "Price level on Maps";
+  if (/text mentions/i.test(raw)) {
+    const amounts = raw.replace(/^.*?:\s*/, "").replace(/\s*\(.*$/, "").trim();
+    return amounts ? `Maps mentions ${amounts}` : "Ask venue for quote";
+  }
+  return raw.length > 72 ? `${raw.slice(0, 70)}…` : raw;
+}
+
+function chipsHTML(venue) {
+  const chips = [];
+  if (venue.venueSetting && venue.venueSetting !== "unknown") {
+    chips.push(`<span class="chip chip-setting" data-setting="${esc(venue.venueSetting)}">${esc(settingLabel(venue.venueSetting))}</span>`);
+  }
+  if (venue.hostsWeddings === "yes" || venue.hostsWeddings === "likely") {
+    chips.push(`<span class="chip chip-wedding" data-wedding="${esc(venue.hostsWeddings)}">${esc(weddingLabel(venue.hostsWeddings))}</span>`);
+  }
+  const photos = galleryOf(venue).length;
+  if (photos) chips.push(`<span class="chip chip-photos">${photos} photos</span>`);
+  return chips.join("");
+}
+
 function areaCounts() {
   const counts = new Map();
   for (const venue of window.VENUES) {
@@ -96,17 +165,39 @@ function currentList() {
     if (state.area !== "all" && venue.area !== state.area) return false;
     if (state.category !== "all" && groupOf(venue.category) !== state.category) return false;
     if (state.minRating && (venue.rating || 0) < state.minRating) return false;
+    if (state.setting !== "all" && venue.venueSetting !== state.setting) return false;
+    if (state.wedding !== "all" && venue.hostsWeddings !== state.wedding) return false;
+    if (state.photos === "yes" && !galleryOf(venue).length) return false;
     if (!query) return true;
-    const haystack = [venue.name, venue.address, venue.area, venue.category, venue.phone]
+    const haystack = [
+      venue.name,
+      venue.address,
+      venue.area,
+      venue.category,
+      venue.phone,
+      venue.venueSetting,
+      venue.hostsWeddings,
+      venue.weddingSignals,
+      venue.description,
+      venue.estimatedCharges,
+    ]
       .join(" ")
       .toLowerCase();
     return haystack.includes(query);
   });
-  return list.sort(SORTERS[state.sort] || SORTERS.rating);
+  return list.sort(SORTERS[state.sort] || SORTERS.fit);
 }
 
 function filtersActive() {
-  return Boolean(state.q || state.area !== "all" || state.category !== "all" || state.minRating > 0);
+  return Boolean(
+    state.q ||
+      state.area !== "all" ||
+      state.category !== "all" ||
+      state.minRating > 0 ||
+      state.setting !== "all" ||
+      state.wedding !== "all" ||
+      state.photos !== "all"
+  );
 }
 
 function countLabel(list) {
@@ -120,6 +211,7 @@ function actionLinks(venue, verbose) {
   const phone = telHref(venue.phone);
   const site = safeUrl(venue.website);
   const maps = mapLink(venue);
+  const booking = safeUrl(venue.bookingUrl);
   const links = [];
   if (phone) {
     const label = verbose ? `Call ${esc(venue.phone)}` : "Call";
@@ -131,18 +223,30 @@ function actionLinks(venue, verbose) {
   if (site) {
     links.push(`<a class="act" href="${esc(site)}" target="_blank" rel="noopener noreferrer">${verbose ? esc(hostLabel(site)) : "Website"}</a>`);
   }
+  if (booking && booking !== site) {
+    links.push(`<a class="act" href="${esc(booking)}" target="_blank" rel="noopener noreferrer">${verbose ? "Booking / menu" : "Book"}</a>`);
+  }
   return links.join("");
 }
 
 function cardHTML(venue) {
   const kind = groupOf(venue.category);
   const links = actionLinks(venue, false);
+  const cover = coverOf(venue);
+  const media = cover
+    ? `<span class="card-media"><img src="${esc(cover)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>`
+    : `<span class="card-media card-media-empty" aria-hidden="true"></span>`;
   return `<article class="card" data-kind="${esc(kind)}">
     <button type="button" class="card-open" data-open="${venue.id}">
-      <span class="kicker"><span>${esc(venue.category || "Uncategorised")}</span><span>${esc(areaLabel(venue.area))}</span></span>
-      <span class="name">${esc(venue.name)}</span>
-      <span class="rating"><b>${esc(ratingText(venue))}</b><span class="star" aria-hidden="true">★</span><span class="reviews">${venue.reviews.toLocaleString("en-IN")} reviews</span></span>
-      <span class="addr">${esc(venue.address || "Address not listed")}</span>
+      ${media}
+      <span class="card-body">
+        <span class="kicker"><span>${esc(venue.category || "Uncategorised")}</span><span>${esc(areaLabel(venue.area))}</span></span>
+        <span class="name">${esc(venue.name)}</span>
+        <span class="chip-row">${chipsHTML(venue)}</span>
+        <span class="rating"><b>${esc(ratingText(venue))}</b><span class="star" aria-hidden="true">★</span><span class="reviews">${venue.reviews.toLocaleString("en-IN")} reviews</span></span>
+        <span class="charges">${esc(chargesLabel(venue))}</span>
+        <span class="addr">${esc(venue.address || "Address not listed")}</span>
+      </span>
     </button>
     <div class="actions">${links || '<span class="muted">No contact listed</span>'}</div>
   </article>`;
@@ -151,13 +255,13 @@ function cardHTML(venue) {
 function renderStats() {
   const venues = window.VENUES;
   const average = venues.reduce((sum, venue) => sum + (venue.rating || 0), 0) / venues.length;
-  const phones = venues.filter((venue) => venue.phone).length;
-  const areas = new Set(venues.map((venue) => venue.area)).size;
+  const withPhotos = venues.filter((venue) => galleryOf(venue).length).length;
+  const outdoorish = venues.filter((venue) => venue.venueSetting === "outdoor" || venue.venueSetting === "both").length;
   const cells = [
     [venues.length, "places"],
     [average.toFixed(1), "average rating"],
-    [phones, "with a phone"],
-    [areas, "neighbourhoods"],
+    [withPhotos, "with photos"],
+    [outdoorish, "outdoor / both"],
   ];
   document.getElementById("stats").innerHTML = cells
     .map(([value, label]) => `<div><b>${esc(value)}</b><span>${esc(label)}</span></div>`)
@@ -167,7 +271,7 @@ function renderStats() {
 function featured() {
   const strong = window.VENUES.filter((venue) => venue.rating >= 4.5 && venue.reviews >= 80);
   const pool = strong.length >= 3 ? strong : window.VENUES;
-  return [...pool].sort(SORTERS.rating).slice(0, 3);
+  return [...pool].sort(SORTERS.fit).slice(0, 3);
 }
 
 function renderPlate() {
@@ -215,6 +319,15 @@ function syncPressed() {
   });
   document.querySelectorAll("[data-min]").forEach((button) => {
     button.setAttribute("aria-pressed", String(Number(button.dataset.min) === state.minRating));
+  });
+  document.querySelectorAll("[data-setting]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.setting === state.setting));
+  });
+  document.querySelectorAll("[data-wedding]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.wedding === state.wedding));
+  });
+  document.querySelectorAll("[data-photos]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.photos === state.photos));
   });
   document.querySelectorAll("[data-view]").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.view === state.view));
@@ -274,7 +387,7 @@ function syncMap(list) {
     if (!Number.isFinite(venue.lat) || !Number.isFinite(venue.lng)) continue;
     const marker = window.L.marker([venue.lat, venue.lng], { icon: pinIcon() });
     marker.bindPopup(
-      `<div class="pop"><strong>${esc(venue.name)}</strong><span>${esc(ratingText(venue))} ★ · ${venue.reviews.toLocaleString("en-IN")} reviews</span><button type="button" data-open="${venue.id}">Details</button></div>`,
+      `<div class="pop"><strong>${esc(venue.name)}</strong><span>${esc(ratingText(venue))} ★ · ${esc(settingLabel(venue.venueSetting))}</span><button type="button" data-open="${venue.id}">Details</button></div>`,
       { maxWidth: 240, className: "bagicha-pop" }
     );
     markerLayer.addLayer(marker);
@@ -320,6 +433,9 @@ function resetFilters() {
   state.area = "all";
   state.category = "all";
   state.minRating = 0;
+  state.setting = "all";
+  state.wedding = "all";
+  state.photos = "all";
   const search = document.getElementById("q");
   search.value = "";
   render();
@@ -328,11 +444,50 @@ function resetFilters() {
 function openVenue(id) {
   const venue = window.VENUES.find((item) => item.id === id);
   if (!venue) return;
+
   document.getElementById("sheet-cat").textContent = venue.category || "Uncategorised";
   document.getElementById("sheet-area").textContent = areaLabel(venue.area);
   document.getElementById("sheet-title").textContent = venue.name;
+  document.getElementById("sheet-chips").innerHTML = chipsHTML(venue);
   document.getElementById("sheet-rating").innerHTML = `<b>${esc(ratingText(venue))}</b> <span class="star" aria-hidden="true">★</span> <span class="reviews">${venue.reviews.toLocaleString("en-IN")} reviews</span>`;
   document.getElementById("sheet-address").textContent = venue.address || "Address not listed";
+
+  const gallery = galleryOf(venue).map(safeUrl).filter(Boolean).slice(0, 12);
+  const galleryEl = document.getElementById("sheet-gallery");
+  if (gallery.length) {
+    galleryEl.hidden = false;
+    galleryEl.innerHTML = gallery
+      .map((url, index) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer"><img src="${esc(url)}" alt="Photo ${index + 1} of ${esc(venue.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"></a>`)
+      .join("");
+  } else {
+    galleryEl.hidden = true;
+    galleryEl.innerHTML = "";
+  }
+
+  const desc = document.getElementById("sheet-desc");
+  if (venue.description && venue.description.length > 40) {
+    desc.hidden = false;
+    desc.textContent = venue.description;
+  } else {
+    desc.hidden = true;
+    desc.textContent = "";
+  }
+
+  const metaRows = [
+    ["Setting", settingLabel(venue.venueSetting)],
+    ["Weddings", weddingLabel(venue.hostsWeddings)],
+    ["Signals", venue.weddingSignals || "—"],
+    ["Charges", chargesLabel(venue)],
+    ["Hours", venue.hours || "—"],
+    ["Plus code", venue.plusCode || "—"],
+  ];
+  if (venue.attributes && venue.attributes.length) {
+    metaRows.push(["Amenities", venue.attributes.slice(0, 12).join(" · ")]);
+  }
+  document.getElementById("sheet-meta").innerHTML = metaRows
+    .map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`)
+    .join("");
+
   document.getElementById("sheet-found").textContent = venue.area ? `Listed under ${areaLabel(venue.area)}.` : "";
   const coords = document.getElementById("sheet-coords");
   coords.textContent = Number.isFinite(venue.lat) && Number.isFinite(venue.lng)
@@ -384,6 +539,27 @@ function init() {
     const button = event.target.closest("[data-min]");
     if (!button) return;
     state.minRating = Number(button.dataset.min);
+    render();
+  });
+
+  document.getElementById("setting-choices").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-setting]");
+    if (!button) return;
+    state.setting = button.dataset.setting;
+    render();
+  });
+
+  document.getElementById("wedding-choices").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-wedding]");
+    if (!button) return;
+    state.wedding = button.dataset.wedding;
+    render();
+  });
+
+  document.getElementById("photo-choices").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-photos]");
+    if (!button) return;
+    state.photos = button.dataset.photos;
     render();
   });
 

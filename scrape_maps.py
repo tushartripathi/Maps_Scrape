@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import random
 import re
 import sys
@@ -68,6 +69,15 @@ BLOCK_HINTS = (
     "please show you're not a robot",
 )
 
+# One Maps camera returns at most ~120 places. At zoom 16 a 1440px window
+# covers about 3.4km; 100+ results means the cell is still too wide.
+DEFAULT_QUERIES = "banquet hall,marriage garden,wedding venue,party lawn"
+CELL_CAP = 120
+SATURATION = 100
+EMPTY_SCROLL_LIMIT = 8
+CAMERA_JUMP_KM = 1.0
+VIEWPORT_PX = 1440
+
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(
@@ -96,7 +106,29 @@ def parse_args() -> argparse.Namespace:
         "--per-area",
         type=int,
         default=50,
-        help="Max places to pull per neighborhood when using --areas-file (default: 50)",
+        help="Raises the per-camera cap when set above 120. Does not limit how many cameras are searched.",
+    )
+    p.add_argument(
+        "--zoom",
+        type=int,
+        default=16,
+        help="Starting map zoom for each neighbourhood camera (default: 16)",
+    )
+    p.add_argument(
+        "--max-zoom",
+        type=int,
+        default=17,
+        help="Deepest zoom when a camera is saturated (default: 17)",
+    )
+    p.add_argument(
+        "--queries",
+        default=DEFAULT_QUERIES,
+        help="Comma-separated searches run at every camera",
+    )
+    p.add_argument(
+        "--discover-only",
+        action="store_true",
+        help="Zoom and collect place URLs only; do not open each place",
     )
     p.add_argument(
         "--target",
@@ -332,6 +364,105 @@ def parse_lat_lng(url: str) -> tuple[float | None, float | None]:
     if m:
         return float(m.group(1)), float(m.group(2))
     return None, None
+
+
+def parse_query_list(raw: str) -> list[str]:
+    return [part.strip() for part in (raw or "").split(",") if part.strip()]
+
+
+def viewport_span_deg(zoom: int, width_px: int = VIEWPORT_PX) -> float:
+    """Longitude degrees across the browser window at this zoom."""
+    return 360.0 * width_px / (256.0 * (2**zoom))
+
+
+def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    radius = 6371.0
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    d_phi = math.radians(lat2 - lat1)
+    d_lng = math.radians(lng2 - lng1)
+    a = math.sin(d_phi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(d_lng / 2) ** 2
+    return 2 * radius * math.asin(math.sqrt(a))
+
+
+def child_centers(lat: float, lng: float, zoom: int) -> list[tuple[float, float]]:
+    """Four tighter cameras, each stepped a quarter of the parent view."""
+    span = viewport_span_deg(zoom)
+    d_lat = span / 4
+    d_lng = (span / 4) / max(0.2, math.cos(math.radians(lat)))
+    return [
+        (lat + d_lat, lng + d_lng),
+        (lat + d_lat, lng - d_lng),
+        (lat - d_lat, lng + d_lng),
+        (lat - d_lat, lng - d_lng),
+    ]
+
+
+def camera_key(query: str, lat: float, lng: float, zoom: int) -> str:
+    return f"{query.strip().lower()}|{lat:.5f}|{lng:.5f}|{int(zoom)}"
+
+
+def load_geocode_cache(path: Path) -> dict[str, tuple[float, float]]:
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    cache: dict[str, tuple[float, float]] = {}
+    if not isinstance(data, dict):
+        return cache
+    for name, point in data.items():
+        if not isinstance(point, dict):
+            continue
+        try:
+            cache[str(name)] = (float(point["lat"]), float(point["lng"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return cache
+
+
+def save_geocode_cache(path: Path, cache: dict[str, tuple[float, float]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {name: {"lat": lat, "lng": lng} for name, (lat, lng) in cache.items()}
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def load_discovery(path: Path) -> dict[str, dict]:
+    done: dict[str, dict] = {}
+    if not path.exists():
+        return done
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        try:
+            key = camera_key(
+                str(record.get("query") or ""),
+                float(record["lat"]),
+                float(record["lng"]),
+                int(record["zoom"]),
+            )
+        except (KeyError, TypeError, ValueError):
+            continue
+        done[key] = record
+    return done
+
+
+def append_discovery(path: Path, record: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def camera_search_url(query: str, lat: float, lng: float, zoom: int) -> str:
+    return (
+        f"https://www.google.com/maps/search/{quote_plus(query)}"
+        f"/@{lat:.6f},{lng:.6f},{zoom}z/data=!3m1!4b1"
+    )
 
 
 def clean_website(href: str | None) -> str | None:
@@ -808,49 +939,70 @@ def extract_place(page: Page, maps_url: str, max_photos: int = 8, query_hint: st
     }
 
 
+def clean_place_href(href: str | None) -> str | None:
+    if not href or "/maps/place/" not in href:
+        return None
+    clean = href.split("&")[0]
+    if clean.startswith("/"):
+        clean = "https://www.google.com" + clean
+    return clean
+
+
+def harvest_place_urls(page: Page, seen: list[str], max_results: int) -> None:
+    links = page.locator('a[href*="/maps/place/"]')
+    try:
+        count = links.count()
+    except Exception:
+        return
+    for i in range(count):
+        if len(seen) >= max_results:
+            return
+        try:
+            href = links.nth(i).get_attribute("href")
+        except Exception:
+            continue
+        clean = clean_place_href(href)
+        if clean and clean not in seen:
+            seen.append(clean)
+
+
+def feed_reached_end(page: Page) -> bool:
+    try:
+        feed = page.locator('div[role="feed"]')
+        if feed.count() == 0:
+            return False
+        text = feed.inner_text(timeout=2000).lower()
+        return "reached the end of the list" in text
+    except Exception:
+        return False
+
+
 def collect_result_urls(page: Page, max_results: int) -> list[str]:
+    """Scroll the results feed until Maps says the list is finished."""
     feed = page.locator('div[role="feed"]')
     try:
         feed.wait_for(state="visible", timeout=20000)
     except PlaywrightTimeout:
-        links = page.locator('a[href*="/maps/place/"]')
-        urls = []
-        for i in range(min(links.count(), max_results)):
-            href = links.nth(i).get_attribute("href")
-            if href and "/maps/place/" in href:
-                clean = href.split("&")[0]
-                if clean.startswith("/"):
-                    clean = "https://www.google.com" + clean
-                urls.append(clean)
-        return list(dict.fromkeys(urls))
+        seen: list[str] = []
+        harvest_place_urls(page, seen, max_results)
+        return seen
 
-    seen: list[str] = []
+    seen = []
     stagnant = 0
-    while len(seen) < max_results and stagnant < 6:
-        links = page.locator('a[href*="/maps/place/"]')
+    while len(seen) < max_results and stagnant < EMPTY_SCROLL_LIMIT:
         before = len(seen)
-        for i in range(links.count()):
-            href = links.nth(i).get_attribute("href")
-            if not href or "/maps/place/" not in href:
-                continue
-            clean = href.split("&")[0]
-            if clean.startswith("/"):
-                clean = "https://www.google.com" + clean
-            if clean not in seen:
-                seen.append(clean)
-            if len(seen) >= max_results:
-                break
-
+        harvest_place_urls(page, seen, max_results)
+        if feed_reached_end(page) or len(seen) >= max_results:
+            break
         if len(seen) == before:
             stagnant += 1
         else:
             stagnant = 0
-
         try:
             feed.evaluate("el => { el.scrollTop = el.scrollHeight; }")
         except Exception:
             page.mouse.wheel(0, 2000)
-        page.wait_for_timeout(int(random.uniform(700, 1200)))
+        page.wait_for_timeout(int(random.uniform(1200, 2000)))
 
     return seen[:max_results]
 
@@ -891,6 +1043,131 @@ def handle_block(page: Page, attempt: int, max_backoff: float) -> None:
         pass
 
 
+def click_search_this_area(page: Page) -> bool:
+    """Rebind the result list to the current camera. Maps does not do this on zoom alone."""
+    try:
+        button = page.get_by_role("button", name=re.compile(r"search this area", re.I))
+        if button.count() and button.first.is_visible(timeout=2000):
+            button.first.click(timeout=3000)
+            page.wait_for_timeout(1500)
+            return True
+    except Exception:
+        pass
+    try:
+        label = page.locator('[aria-label*="Search this area" i]').first
+        if label.count() and label.is_visible(timeout=1000):
+            label.click(timeout=3000)
+            page.wait_for_timeout(1500)
+            return True
+    except Exception:
+        return False
+    return False
+
+
+def camera_jumped(page: Page, lat: float, lng: float) -> bool:
+    got_lat, got_lng = parse_lat_lng(page.url)
+    if got_lat is None or got_lng is None:
+        return True
+    return haversine_km(lat, lng, got_lat, got_lng) > CAMERA_JUMP_KM
+
+
+def lock_camera(page: Page, query: str, lat: float, lng: float, zoom: int) -> None:
+    url = camera_search_url(query, lat, lng, zoom)
+    page.goto(url, wait_until="domcontentloaded", timeout=60000)
+    dismiss_consent(page)
+    human_pause(1.2, spread=0.25)
+    click_search_this_area(page)
+    if camera_jumped(page, lat, lng):
+        page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        dismiss_consent(page)
+        human_pause(1.0, spread=0.2)
+        click_search_this_area(page)
+
+
+def geocode_area(page: Page, location: str) -> tuple[float, float] | None:
+    page.goto(
+        f"https://www.google.com/maps/search/{quote_plus(location)}",
+        wait_until="domcontentloaded",
+        timeout=60000,
+    )
+    dismiss_consent(page)
+    for _ in range(24):
+        lat, lng = parse_lat_lng(page.url)
+        if lat is not None and lng is not None:
+            return lat, lng
+        page.wait_for_timeout(500)
+    return None
+
+
+def discover_cell(
+    page: Page,
+    query: str,
+    area: str,
+    lat: float,
+    lng: float,
+    zoom: int,
+    max_zoom: int,
+    cell_cap: int,
+    discovery_path: Path | None,
+    done: dict[str, dict],
+    max_backoff: float,
+    delay: float,
+) -> list[str]:
+    """Search one camera. Split into four tighter cameras when the feed is full."""
+    key = camera_key(query, lat, lng, zoom)
+    if key in done:
+        urls = [u for u in (done[key].get("urls") or []) if isinstance(u, str)]
+        print(f"  · {query} @{lat:.4f},{lng:.4f} z{zoom} — {len(urls)} cached")
+    else:
+        print(f"  · {query} @{lat:.4f},{lng:.4f} z{zoom}")
+        try:
+            lock_camera(page, query, lat, lng, zoom)
+            if is_blocked(page):
+                handle_block(page, attempt=1, max_backoff=max_backoff)
+                if is_blocked(page):
+                    print("    blocked — camera not saved", file=sys.stderr)
+                    return []
+            urls = collect_result_urls(page, cell_cap)
+        except Exception as exc:
+            print(f"    camera failed: {exc}", file=sys.stderr)
+            return []
+        record = {
+            "area": area,
+            "query": query,
+            "lat": lat,
+            "lng": lng,
+            "zoom": zoom,
+            "urls": urls,
+        }
+        if discovery_path is not None:
+            append_discovery(discovery_path, record)
+        done[key] = record
+        print(f"    {len(urls)} listings")
+        human_pause(max(0.8, delay * 0.4))
+
+    found = list(urls)
+    if len(urls) >= SATURATION and zoom < max_zoom:
+        print(f"    saturated ({len(urls)}) — zoom {zoom + 1}")
+        for child_lat, child_lng in child_centers(lat, lng, zoom):
+            found.extend(
+                discover_cell(
+                    page,
+                    query,
+                    area,
+                    child_lat,
+                    child_lng,
+                    zoom + 1,
+                    max_zoom,
+                    cell_cap,
+                    discovery_path,
+                    done,
+                    max_backoff,
+                    delay,
+                )
+            )
+    return list(dict.fromkeys(found))
+
+
 def scrape_area(
     browser: Browser,
     query: str,
@@ -903,36 +1180,85 @@ def scrape_area(
     known_keys: set[str],
     remaining: int | None,
     max_photos: int = 8,
+    queries: list[str] | None = None,
+    zoom: int = 16,
+    max_zoom: int = 17,
+    geocode_cache: dict[str, tuple[float, float]] | None = None,
+    geocode_path: Path | None = None,
+    discovery_path: Path | None = None,
+    discover_only: bool = False,
 ) -> tuple[list[dict], str | None]:
     """
-    Scrape one neighborhood. Skips places already in known_keys.
-    remaining: stop after this many NEW unique rows (None = no cap beyond max_results).
+    Scrape one neighborhood by zooming a camera grid, then opening new places.
+    Each camera collects up to max(CELL_CAP, max_results) listings.
+    remaining: stop after this many NEW unique rows (None = no extra cap).
     Returns (new_rows, last_proxy_url_used).
     """
-    search = f"{query} in {location}"
-    search_url = f"https://www.google.com/maps/search/{quote_plus(search)}"
+    query_list = [q for q in (queries or [query]) if q.strip()] or [query]
+    hint = query_list[0]
+    # Neighbourhood size no longer truncates the feed. A camera still stops at
+    # the Maps ceiling, unless the caller explicitly asks for more.
+    cell_cap = max(CELL_CAP, max_results)
     current_proxy = proxy_url
     results: list[dict] = []
+    cache = geocode_cache if geocode_cache is not None else {}
 
     context, page = open_context(browser, current_proxy)
     try:
-        page.goto(search_url, wait_until="domcontentloaded", timeout=60000)
-        dismiss_consent(page)
-        human_pause(2.0)
-
-        if is_blocked(page):
-            handle_block(page, attempt=1, max_backoff=max_backoff)
-            if is_blocked(page):
-                print(
-                    f"  Blocked on search for {location}. Skipping area "
-                    "(try --proxy or solve captcha).",
-                    file=sys.stderr,
-                )
+        if location in cache:
+            lat, lng = cache[location]
+            print(f"Geocode cache: {location} @ {lat:.5f},{lng:.5f}")
+        else:
+            print(f"Geocoding {location}")
+            try:
+                point = geocode_area(page, location)
+            except Exception as exc:
+                print(f"  Geocode failed for {location}: {exc}", file=sys.stderr)
                 return results, current_proxy
+            if is_blocked(page):
+                handle_block(page, attempt=1, max_backoff=max_backoff)
+                if is_blocked(page):
+                    print(
+                        f"  Blocked while geocoding {location}. Skipping area.",
+                        file=sys.stderr,
+                    )
+                    return results, current_proxy
+                point = geocode_area(page, location)
+            if point is None:
+                print(f"  No coordinates for {location}. Skipping area.", file=sys.stderr)
+                return results, current_proxy
+            lat, lng = point
+            cache[location] = (lat, lng)
+            if geocode_path is not None:
+                save_geocode_cache(geocode_path, cache)
+            print(f"  {location} @ {lat:.5f},{lng:.5f}")
 
-        print(f"Collecting up to {max_results} links: {search}")
-        place_urls = collect_result_urls(page, max_results)
-        print(f"  Found {len(place_urls)} listings")
+        done = load_discovery(discovery_path) if discovery_path is not None else {}
+        place_urls: list[str] = []
+        seen_urls: set[str] = set()
+        for area_query in query_list:
+            for url in discover_cell(
+                page,
+                area_query,
+                location,
+                lat,
+                lng,
+                zoom,
+                max_zoom,
+                cell_cap,
+                discovery_path,
+                done,
+                max_backoff,
+                delay,
+            ):
+                if url not in seen_urls:
+                    seen_urls.add(url)
+                    place_urls.append(url)
+        print(f"  {len(place_urls)} unique listings across {len(query_list)} queries")
+
+        if discover_only:
+            print("  Discover-only — not opening place pages")
+            return results, current_proxy
 
         block_streak = 0
         since_rotate = 0
@@ -983,7 +1309,7 @@ def scrape_area(
                 human_pause(0.8, spread=0.3)
 
                 row = extract_place(
-                    page, place_url, max_photos=max_photos, query_hint=query
+                    page, place_url, max_photos=max_photos, query_hint=hint
                 )
                 row["search_area"] = location
                 key = place_key(row)
@@ -1118,6 +1444,13 @@ def scrape_many(
     save_cb,
     existing: list[dict] | None = None,
     max_photos: int = 8,
+    queries: list[str] | None = None,
+    zoom: int = 16,
+    max_zoom: int = 17,
+    geocode_cache: dict[str, tuple[float, float]] | None = None,
+    geocode_path: Path | None = None,
+    discovery_path: Path | None = None,
+    discover_only: bool = False,
 ) -> list[dict]:
     all_rows: list[dict] = list(existing or [])
     known: set[str] = set()
@@ -1162,6 +1495,13 @@ def scrape_many(
                 known_keys=known,
                 remaining=remaining,
                 max_photos=max_photos,
+                queries=queries,
+                zoom=zoom,
+                max_zoom=max_zoom,
+                geocode_cache=geocode_cache,
+                geocode_path=geocode_path,
+                discovery_path=discovery_path,
+                discover_only=discover_only,
             )
             all_rows.extend(new_rows)
             save_cb(all_rows)
@@ -1250,11 +1590,19 @@ def main() -> int:
         if existing:
             areas = order_areas_for_resume(areas, existing)
 
+    queries = parse_query_list(args.queries) or [args.query]
+    geocode_path = out_dir / "geocode.json"
+    discovery_path = out_dir / "discovery.jsonl"
+    geocode_cache = load_geocode_cache(geocode_path)
+    if args.discover_only:
+        print("Discover-only: cameras will be saved to", discovery_path)
+
     if multi:
         print(
-            f"Multi-area run: {len(areas)} areas, {per_area}/area"
+            f"Multi-area run: {len(areas)} areas, zoom {args.zoom}–{args.max_zoom}, "
+            f"{len(queries)} queries"
             f"{f', target {target}' if target else ''} "
-            f"(Maps caps ~120 per search — neighborhoods are required for 500–1000)"
+            f"(each camera is capped at {CELL_CAP}; full cells split until z{args.max_zoom})"
         )
         rotate = args.rotate_every or (25 if args.proxy else 0)
         rows = scrape_many(
@@ -1271,6 +1619,13 @@ def main() -> int:
             save_cb=save_cb,
             existing=existing,
             max_photos=args.photos,
+            queries=queries,
+            zoom=args.zoom,
+            max_zoom=args.max_zoom,
+            geocode_cache=geocode_cache,
+            geocode_path=geocode_path,
+            discovery_path=discovery_path,
+            discover_only=args.discover_only,
         )
     else:
         known: set[str] = set()
@@ -1289,11 +1644,23 @@ def main() -> int:
                 rotate_every=args.rotate_every,
                 max_backoff=args.max_backoff,
                 known_keys=known,
-                remaining=None,
+                remaining=per_area,
                 max_photos=args.photos,
+                queries=queries,
+                zoom=args.zoom,
+                max_zoom=args.max_zoom,
+                geocode_cache=geocode_cache,
+                geocode_path=geocode_path,
+                discovery_path=discovery_path,
+                discover_only=args.discover_only,
             )
             browser.close()
         save_cb(rows)
+
+    if args.discover_only:
+        cameras = load_discovery(discovery_path)
+        print(f"\nDiscovery saved — {len(cameras)} cameras → {discovery_path}")
+        return 0 if cameras else 1
 
     print(f"\nDone — {len(rows)} unique places.")
     if args.format in ("json", "both"):
